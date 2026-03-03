@@ -1,0 +1,18 @@
+{
+    "files": [
+        "waterqualityreader.py",
+        "form.ui",
+        "assets.qrc",
+        "ui_form.py",
+        "ui_startup.py",
+        "half_moon_progress.py",
+        "ui_menu.py",
+        "assets_rc.py",
+        "ui_play_animation.py",
+        "allsensors.py",
+        "circular_progressBar.py",
+        "settings_ui.py",
+        "half_moon_ph.py",
+        "half_moon_conductiveness.py"
+    ]
+}

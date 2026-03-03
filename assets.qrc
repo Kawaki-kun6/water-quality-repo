@@ -1,0 +1,16 @@
+<RCC>
+    <qresource prefix="/programs">
+        <file>assets/img/raspberry-pi.png</file>
+        <file>assets/img/ocean-cover.jpg</file>
+        <file>assets/icons/lightning.png</file>
+        <file>assets/icons/cogwheel.png</file>
+        <file>assets/icons/conductivity sensor.png</file>
+        <file>assets/icons/pH-Sensor.png</file>
+        <file>assets/icons/quality.png</file>
+        <file>assets/icons/water-temperature-sensor.png</file>
+        <file>assets/animation/female-scientest.gif</file>
+        <file>assets/animation/danger.gif</file>
+        <file>assets/animation/harmful.gif</file>
+        <file>assets/animation/safe.gif</file>
+    </qresource>
+</RCC>
