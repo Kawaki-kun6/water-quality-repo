@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter/services.dart'; // for locking orientation
+import 'package:flutter/services.dart';
+import 'package:fl_chart/fl_chart.dart';
 
 const supabaseUrl = 'https://wgpkladxowmirmubsrkv.supabase.co';
 const supabaseAnonKey =
@@ -16,7 +16,6 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
 
-  // Lock orientation to portrait
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
@@ -133,10 +132,11 @@ class NoInternetScreen extends StatelessWidget {
   }
 }
 
-// ───────────── HALF CIRCLE PAINTER ─────────────
+// ───────────── HALF CIRCLE ─────────────
 class HalfCirclePainter extends CustomPainter {
-  final double progress; // 0.0 to 1.0
-  final Color color; // Dynamic progress color
+  final double progress;
+  final Color color;
+
   HalfCirclePainter(this.progress, this.color);
 
   @override
@@ -156,7 +156,6 @@ class HalfCirclePainter extends CustomPainter {
     final rect = Rect.fromLTWH(0, 0, size.width, size.width);
 
     canvas.drawArc(rect, 3.14, 3.14, false, background);
-
     canvas.drawArc(rect, 3.14, 3.14 * progress, false, foreground);
   }
 
@@ -164,6 +163,66 @@ class HalfCirclePainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
 }
 
+// ───────────── GRAPH ─────────────
+class MultiSensorGraph extends StatelessWidget {
+  final List<Map<String, dynamic>> readings;
+
+  const MultiSensorGraph({super.key, required this.readings});
+
+  double _parse(dynamic v) => double.tryParse(v.toString()) ?? 0;
+
+  List<FlSpot> _spots(String field) {
+    List<FlSpot> list = [];
+    for (int i = 0; i < readings.length; i++) {
+      list.add(FlSpot(i.toDouble(), _parse(readings[i][field])));
+    }
+    return list;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 260,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: LineChart(
+        LineChartData(
+          gridData: FlGridData(show: true),
+          borderData: FlBorderData(show: false),
+          titlesData: FlTitlesData(show: false),
+          lineBarsData: [
+            LineChartBarData(
+              spots: _spots('phSensor'),
+              isCurved: true,
+              color: Colors.green,
+              barWidth: 3,
+              dotData: FlDotData(show: false),
+            ),
+            LineChartBarData(
+              spots: _spots('salinity'),
+              isCurved: true,
+              color: Colors.blue,
+              barWidth: 3,
+              dotData: FlDotData(show: false),
+            ),
+            LineChartBarData(
+              spots: _spots('temperature'),
+              isCurved: true,
+              color: Colors.redAccent,
+              barWidth: 3,
+              dotData: FlDotData(show: false),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ───────────── HOME ─────────────
 class MyHomePage extends StatefulWidget {
   const MyHomePage({super.key, required this.title});
   final String title;
@@ -178,41 +237,25 @@ class _MyHomePageState extends State<MyHomePage> {
   List<Map<String, dynamic>> _readings = [];
   bool _isLoading = true;
   String? _error;
-  int _currentIndex = 0;
   StreamSubscription? _subscription;
 
   @override
   void initState() {
     super.initState();
-    _fetchData();
-
-    _subscription = supabase
-        .from('wateryquality')
-        .stream(primaryKey: ['id'])
-        .listen((data) {
-          setState(() {
-            _readings = data;
-            _isLoading = false;
-            if (_currentIndex >= _readings.length) {
-              _currentIndex = _readings.isEmpty ? 0 : _readings.length - 1;
-            }
-          });
-        });
+    _fetchInitial();
+    _listenRealtime();
   }
 
-  double _parseDouble(dynamic value) {
-    return double.tryParse(value.toString()) ?? 0;
-  }
-
-  Future<void> _fetchData() async {
+  Future<void> _fetchInitial() async {
     try {
-      final response = await supabase
+      final data = await supabase
           .from('wateryquality')
           .select('*')
-          .order('id', ascending: true);
+          .order('id', ascending: true)
+          .limit(30);
 
       setState(() {
-        _readings = response;
+        _readings = data;
         _isLoading = false;
       });
     } catch (e) {
@@ -223,20 +266,38 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  void _listenRealtime() {
+    _subscription = supabase
+        .from('wateryquality')
+        .stream(primaryKey: ['id'])
+        .listen((data) {
+          if (data.isNotEmpty) {
+            data.sort((a, b) => a['id'].compareTo(b['id']));
+            setState(() {
+              _readings = data.take(30).toList();
+              _isLoading = false;
+            });
+          }
+        });
+  }
+
+  double _parseDouble(dynamic value) {
+    return double.tryParse(value.toString()) ?? 0;
+  }
+
   @override
   void dispose() {
     _subscription?.cancel();
     super.dispose();
   }
 
-  // ───────────── Status & Color Logic ─────────────
   String _getStatus(String sensor, double value) {
     if (sensor == "pH") {
-      if (value < 3) return "Highly acidic - Can burn skin";
+      if (value < 3) return "Highly acidic";
       if (value < 6) return "Acidic";
       if (value <= 8) return "Neutral - Safe";
       if (value <= 11) return "Alkaline";
-      return "Highly alkaline - Dangerous";
+      return "Highly alkaline";
     }
     if (sensor == "Salinity") {
       if (value < 10) return "Fresh water";
@@ -253,31 +314,22 @@ class _MyHomePageState extends State<MyHomePage> {
 
   Color _getProgressColor(String sensor, double value) {
     if (sensor == "pH") {
-      if (value < 6 || value > 8) return Colors.redAccent;
-      return Colors.green;
+      return (value < 6 || value > 8) ? Colors.redAccent : Colors.green;
     }
     if (sensor == "Salinity") {
-      if (value > 35) return Colors.redAccent;
-      return Colors.green;
+      return value > 35 ? Colors.redAccent : Colors.green;
     }
     if (sensor == "Temperature") {
-      if (value < 15 || value > 30) return Colors.redAccent;
-      return Colors.green;
+      return (value < 15 || value > 30) ? Colors.redAccent : Colors.green;
     }
     return Colors.blue;
   }
 
-  Widget _buildSensorCard({
-    required String title,
-    required double value,
-    required double max,
-  }) {
+  Widget _buildSensorCard(String title, double value, double max) {
     double percentage = (value / max).clamp(0.0, 1.0);
-    String description = _getStatus(title, value);
-    Color progressColor = _getProgressColor(title, value);
+    Color color = _getProgressColor(title, value);
 
     return Container(
-      width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -293,197 +345,113 @@ class _MyHomePageState extends State<MyHomePage> {
       child: Row(
         children: [
           TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0, end: percentage),
+            tween: Tween(begin: 0, end: percentage),
             duration: const Duration(milliseconds: 800),
-            curve: Curves.easeOut,
-            builder: (context, animatedPercentage, child) {
+            builder: (_, val, __) {
               return CustomPaint(
-                painter: HalfCirclePainter(animatedPercentage, progressColor),
+                painter: HalfCirclePainter(val, color),
                 child: const SizedBox(width: 80, height: 80),
               );
             },
           ),
           const SizedBox(width: 20),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  description,
-                  style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value.toStringAsFixed(1),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: progressColor,
-                  ),
-                ),
-              ],
-            ),
+              ),
+              Text(_getStatus(title, value)),
+              Text(
+                value.toStringAsFixed(1),
+                style: TextStyle(color: color, fontWeight: FontWeight.bold),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
+  Widget _legendItem(Color color, String text) {
+    return Row(
+      children: [
+        Container(width: 12, height: 12, color: color),
+        const SizedBox(width: 6),
+        Text(text),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final latest = _readings.isNotEmpty ? _readings.last : null;
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: () {
-              setState(() {
-                _isLoading = true;
-              });
-              _fetchData();
-            },
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(widget.title)),
       body: Container(
         color: const Color(0xFFF2F2F7),
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
             ? Center(child: Text(_error!))
-            : _readings.isEmpty
+            : latest == null
             ? const Center(child: Text("No data"))
             : SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // ───────────── Sensor Cards ─────────────
                     _buildSensorCard(
-                      title: "pH",
-                      value: _parseDouble(_readings[_currentIndex]['phSensor']),
-                      max: 14,
+                      "pH",
+                      _parseDouble(latest['phSensor']),
+                      14,
                     ),
                     _buildSensorCard(
-                      title: "Salinity",
-                      value: _parseDouble(_readings[_currentIndex]['salinity']),
-                      max: 100,
+                      "Salinity",
+                      _parseDouble(latest['salinity']),
+                      100,
                     ),
                     _buildSensorCard(
-                      title: "Temperature",
-                      value: _parseDouble(
-                        _readings[_currentIndex]['temperature'],
-                      ),
-                      max: 100,
+                      "Temperature",
+                      _parseDouble(latest['temperature']),
+                      100,
                     ),
 
                     const SizedBox(height: 30),
 
-                    // ───────────── Explanatory Content ─────────────
-                    const Text(
-                      "pH",
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        "Water Quality History",
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      "pH measures how acidic or alkaline water is. "
-                      "A pH of 7 is neutral, below 7 is acidic, and above 7 is alkaline. "
-                      "Maintaining proper pH is important for water quality and the health of aquatic life.",
-                      style: TextStyle(fontSize: 16),
-                    ),
-                    const SizedBox(height: 20),
 
-                    const Text(
-                      "Salinity",
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      "Salinity indicates the amount of salt in water. "
-                      "Freshwater has low salinity, seawater has high salinity. "
-                      "Monitoring salinity is important for aquaculture, irrigation, and drinking water safety.",
-                      style: TextStyle(fontSize: 16),
-                    ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 10),
 
-                    const Text(
-                      "Temperature",
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      "Water temperature affects chemical reactions, oxygen levels, and aquatic life. "
-                      "Maintaining an optimal temperature is crucial for fish health, plant growth, and water system efficiency.",
-                      style: TextStyle(fontSize: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _legendItem(Colors.green, "pH"),
+                        _legendItem(Colors.blue, "Salinity"),
+                        _legendItem(Colors.redAccent, "Temp"),
+                      ],
                     ),
 
-                    const SizedBox(height: 50), // extra padding at bottom
+                    const SizedBox(height: 10),
+
+                    MultiSensorGraph(readings: _readings),
                   ],
                 ),
               ),
       ),
-      bottomNavigationBar: _readings.isEmpty
-          ? null
-          : Container(
-              color: const Color(0xFFF2F2F7),
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 25),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: _currentIndex > 0
-                          ? () => setState(() => _currentIndex--)
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: Colors.black,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                      ),
-                      child: const Text("Previous"),
-                    ),
-                  ),
-                  const SizedBox(width: 15),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: _currentIndex < _readings.length - 1
-                          ? () => setState(() => _currentIndex++)
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blueAccent,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                      ),
-                      child: const Text("Next"),
-                    ),
-                  ),
-                ],
-              ),
-            ),
     );
   }
 }
