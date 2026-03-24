@@ -338,37 +338,27 @@ class _MyHomePageState extends State<MyHomePage> {
   }
 
   String _getStatus(String sensor, double value) {
-    if (sensor == "pH") {
-      if (value < 3) return "Highly acidic";
-      if (value < 6) return "Acidic";
-      if (value <= 8) return "Neutral - Safe";
-      if (value <= 11) return "Alkaline";
-      return "Highly alkaline";
-    }
-    if (sensor == "Salinity") {
-      if (value < 10) return "Fresh water";
-      if (value < 35) return "Brackish";
-      return "Salt water";
-    }
-    if (sensor == "Temperature") {
-      if (value < 15) return "Cold";
-      if (value < 30) return "Normal";
-      return "Hot";
-    }
-    return "Unknown";
+    return _isSafe(sensor, value) ? "Safe for Tahong" : "Not Safe for Tahong";
   }
 
   Color _getProgressColor(String sensor, double value) {
-    if (sensor == "pH") {
-      return (value < 6 || value > 8) ? Colors.redAccent : Colors.green;
-    }
-    if (sensor == "Salinity") {
-      return value > 35 ? Colors.redAccent : Colors.green;
-    }
+    return _isSafe(sensor, value) ? Colors.green : Colors.redAccent;
+  }
+
+  bool _isSafe(String sensor, double value) {
     if (sensor == "Temperature") {
-      return (value < 15 || value > 30) ? Colors.redAccent : Colors.green;
+      return value >= 12 && value <= 30;
     }
-    return Colors.blue;
+
+    if (sensor == "Salinity") {
+      return value >= 15.5 && value <= 20.0;
+    }
+
+    if (sensor == "pH") {
+      return value >= 6.5 && value <= 8.5;
+    }
+
+    return false;
   }
 
   Widget _buildSensorCard(String title, double value, double max) {
