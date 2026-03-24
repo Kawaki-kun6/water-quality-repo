@@ -199,21 +199,60 @@ class MultiSensorGraph extends StatelessWidget {
               isCurved: true,
               color: Colors.green,
               barWidth: 3,
-              dotData: FlDotData(show: false),
+              dotData: FlDotData(
+                show: true,
+                checkToShowDot: (spot, barData) {
+                  return spot.x == 0; // ONLY first point
+                },
+                getDotPainter: (spot, percent, bar, index) {
+                  return FlDotCirclePainter(
+                    radius: 5,
+                    color: Colors.green,
+                    strokeWidth: 2,
+                    strokeColor: Colors.white,
+                  );
+                },
+              ),
             ),
             LineChartBarData(
               spots: _spots('salinity'),
               isCurved: true,
               color: Colors.blue,
               barWidth: 3,
-              dotData: FlDotData(show: false),
+              dotData: FlDotData(
+                show: true,
+                checkToShowDot: (spot, barData) {
+                  return spot.x == 0;
+                },
+                getDotPainter: (spot, percent, bar, index) {
+                  return FlDotCirclePainter(
+                    radius: 5,
+                    color: Colors.blue,
+                    strokeWidth: 2,
+                    strokeColor: Colors.white,
+                  );
+                },
+              ),
             ),
             LineChartBarData(
               spots: _spots('temperature'),
               isCurved: true,
               color: Colors.redAccent,
               barWidth: 3,
-              dotData: FlDotData(show: false),
+              dotData: FlDotData(
+                show: true,
+                checkToShowDot: (spot, barData) {
+                  return spot.x == 0;
+                },
+                getDotPainter: (spot, percent, bar, index) {
+                  return FlDotCirclePainter(
+                    radius: 5,
+                    color: Colors.redAccent,
+                    strokeWidth: 2,
+                    strokeColor: Colors.white,
+                  );
+                },
+              ),
             ),
           ],
         ),
@@ -251,11 +290,11 @@ class _MyHomePageState extends State<MyHomePage> {
       final data = await supabase
           .from('wateryquality')
           .select('*')
-          .order('id', ascending: true)
-          .limit(30);
+          .order('id', ascending: false) // newest first
+          .limit(10);
 
       setState(() {
-        _readings = data;
+        _readings = data.reversed.toList(); // make it oldest → newest
         _isLoading = false;
       });
     } catch (e) {
@@ -272,9 +311,16 @@ class _MyHomePageState extends State<MyHomePage> {
         .stream(primaryKey: ['id'])
         .listen((data) {
           if (data.isNotEmpty) {
+            // Sort ascending (old → new)
             data.sort((a, b) => a['id'].compareTo(b['id']));
+
+            // Take LAST 10 items
+            final last10 = data.length > 10
+                ? data.sublist(data.length - 10)
+                : data;
+
             setState(() {
-              _readings = data.take(30).toList();
+              _readings = last10;
               _isLoading = false;
             });
           }
